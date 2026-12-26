@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (örn. v1.0.0)"
+        description: "Release tag (orn. v1.0.0)"
         required: true
         default: "v1.0.0"
 
@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -27,24 +27,39 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Install Gradle 8.7
+        run: |
+          curl -fsSL https://services.gradle.org/distributions/gradle-8.7-bin.zip -o /tmp/gradle.zip
+          sudo mkdir -p /opt/gradle
+          sudo unzip -qo /tmp/gradle.zip -d /opt/gradle
+          echo "/opt/gradle/gradle-8.7/bin" >> "$GITHUB_PATH"
 
       - name: Extract project ZIP
         run: |
+          rm -rf build_src
           mkdir -p build_src
-          unzip -q MoonGram-Telegram-TDLib-iOS-v2.zip -d build_src
-          PROJECT_DIR=$(find build_src -maxdepth 2 -name "settings.gradle" -exec dirname {} \; | head -n 1)
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+          ZIP_FILE=$(ls MoonGram*.zip 2>/dev/null | head -n 1)
+          test -n "$ZIP_FILE" || { echo "HATA: MoonGram*.zip bulunamadi"; exit 1; }
+          unzip -qo "$ZIP_FILE" -d build_src
+          SETTINGS_PATH=$(find build_src -name "settings.gradle" | head -n 1)
+          test -n "$SETTINGS_PATH" || { echo "HATA: settings.gradle bulunamadi"; exit 1; }
+          PROJECT_DIR=$(cd "$(dirname "$SETTINGS_PATH")" && pwd)
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Build Debug APK
         run: |
-          cd "$PROJECT_DIR"
-          gradle assembleDebug --stacktrace
+          gradle -p "$PROJECT_DIR" assembleDebug --stacktrace --no-daemon
+
+      - name: Verify APK output
+        run: |
+          APK_PATH=$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -name "*.apk" | head -n 1)
+          test -n "$APK_PATH" || { echo "HATA: APK cikmadi"; exit 1; }
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+          ls -lh "$APK_PATH"
 
       - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag }}
-          name: MoonGram ${{ github.event.inputs.tag }}
-          files: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
+          tag_name: ${{ inputs.tag }}
+          name: MoonGram ${{ inputs.tag }}
+          files: ${{ env.APK_PATH }}
