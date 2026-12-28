@@ -10,10 +10,10 @@ jobs:
     timeout-minutes: 150
     steps:
       - name: Repoyu al
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -71,6 +71,15 @@ jobs:
           mkdir -p "$ROOT/TMessagesProj/config"
           echo "$KEYSTORE_BASE64" | base64 -d > "$ROOT/TMessagesProj/config/release.keystore"
 
+      - name: String anahtar adlarini duzelt
+        run: |
+          # Toplu "Telegram -> MoonGram" degisikligi anahtar adlarini da bozmus.
+          # Sadece name="..." icindeki adlari geri cevirir, gorunen yazilara dokunmaz.
+          find "$ROOT/TMessagesProj/src/main/res" -name 'strings*.xml' \
+            -exec sed -i -E 's/name="([A-Za-z0-9_]*)MoonGram([A-Za-z0-9_]*)"/name="\1Telegram\2"/g' {} +
+          echo "kalan MoonGram anahtari (0 olmali):"
+          grep -rh 'name="[A-Za-z0-9_]*MoonGram' "$ROOT/TMessagesProj/src/main/res" --include='strings*.xml' | wc -l
+
       - name: Sadece arm64 derle (süreyi kısaltır)
         run: |
           grep -rl 'abiFilters "armeabi-v7a", "arm64-v8a", "x86", "x86_64"' "$ROOT" --include=build.gradle | while read f; do
@@ -86,10 +95,18 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew :TMessagesProj_App:assembleAfatRelease --no-daemon --stacktrace \
+          set +e
+          ./gradlew :TMessagesProj_App:assembleAfatRelease --no-daemon --stacktrace --console=plain \
             -PRELEASE_STORE_PASSWORD="$RELEASE_STORE_PASSWORD" \
             -PRELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS" \
-            -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD"
+            -PRELEASE_KEY_PASSWORD="$RELEASE_KEY_PASSWORD" 2>&1 | tee build.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" -ne 0 ]; then
+            echo "=== HATA OZETI ==="
+            grep -n -B2 -A25 "What went wrong" build.log | head -120
+            grep -n -E "error:|FAILED|OutOfMemory" build.log | head -60
+            exit $RC
+          fi
 
       - name: APK'yı yükle
         uses: actions/upload-artifact@v4
