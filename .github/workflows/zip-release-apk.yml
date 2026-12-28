@@ -27,21 +27,42 @@ jobs:
           yes | "$SDKM" --licenses > /dev/null || true
           "$SDKM" "platforms;android-36" "build-tools;36.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
 
-      - name: RAR parçalarını birleştirip aç
+      - name: Disk yeri ac
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/node_modules || true
+          df -h /
+
+      - name: Resmi kaynagi alt modulleriyle indir
+        run: |
+          # Zip olarak indirilen kaynakta alt moduller (media3, ffmpeg, webrtc...) bos gelir.
+          # Bu yuzden resmi depoyu alt modulleriyle GitHub makinesine kendimiz indiriyoruz.
+          git clone --depth 1 https://github.com/TelegramMessenger/Telegram-Android.git base
+          cd base
+          git submodule sync --recursive
+          git submodule update --init --recursive --depth 1 --jobs 4 \
+            || git submodule update --init --recursive --jobs 4
+          echo "--- alt modul durumu (basinda - olan eksik demektir) ---"
+          git submodule status --recursive | head -60
+          ls TMessagesProj_Modules TMessagesProj_Modules/media | head -40
+          df -h /
+
+      - name: RAR parcalarini ac ve degisikliklerini uzerine yaz
         run: |
           sudo apt-get update
-          sudo apt-get install -y p7zip-full 7zip || sudo apt-get install -y p7zip-full
+          sudo apt-get install -y p7zip-full 7zip rsync || sudo apt-get install -y p7zip-full rsync
           SZ=$(command -v 7zz || command -v 7z)
           echo "Kullanilan arac: $SZ"
           ls -la
           FIRST=$(ls *.part1.rar *.part01.rar *.part001.rar 2>/dev/null | head -1)
           if [ -z "$FIRST" ]; then FIRST=$(ls *.rar | head -1); fi
           echo "Ilk parca: $FIRST"
-          mkdir -p src
-          "$SZ" x "$FIRST" -osrc -y > /dev/null
-          ROOT=$(dirname "$(find src -maxdepth 3 -name gradlew | head -1)")
-          echo "Proje klasoru: $ROOT"
-          echo "ROOT=$ROOT" >> "$GITHUB_ENV"
+          mkdir -p mine
+          "$SZ" x "$FIRST" -omine -y > /dev/null
+          MROOT=$(dirname "$(find mine -maxdepth 3 -name gradlew | head -1)")
+          echo "Senin proje klasorun: $MROOT"
+          # Senin dosyalarin resmi kaynagin ustune yazilir, alt moduller yerinde kalir
+          rsync -a --exclude='.git' "$MROOT"/ base/
+          echo "ROOT=base" >> "$GITHUB_ENV"
 
       - name: Keystore'u yaz
         env:
